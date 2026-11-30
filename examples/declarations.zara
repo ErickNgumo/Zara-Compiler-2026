@@ -1,0 +1,11 @@
+// Proposed Zara declaration syntax for the Phase 1 demonstration.
+
+Integer age;
+Float accountBalance;
+String ownerName;
+Array<Integer> scores;
+Stack<String> history;
+
+Function Float average(Integer first, Integer second) {
+    Float result;
+}
