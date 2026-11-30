@@ -5,18 +5,6 @@ the Zara programming language. Phase 1 provides a small, tested, scope-aware
 symbol table for declaration metadata. It deliberately does not store runtime
 values or implement lexing, parsing, code generation, or execution.
 
-## Group members and responsibilities
-
-Replace the placeholders below with the agreed group information.
-
-| Member | Registration number | Responsibility |
-| --- | --- | --- |
-| Member 1 | TODO | Symbol table / project coordination |
-| Member 2 | TODO | Lexical analysis |
-| Member 3 | TODO | Syntax analysis |
-| Member 4 | TODO | Semantic analysis |
-| Member 5 | TODO | Testing and documentation |
-
 ## Project structure
 
 ```text
@@ -98,9 +86,6 @@ of all symbols.
 - [x] Added automated unit tests.
 - [x] Documented the Phase 1 implementation.
 - [ ] Confirm the proposed Zara declaration syntax with the group.
-- [ ] Fill in member names, registration numbers, and final responsibilities.
-- [ ] Create `Zara-Compiler-2026` on GitHub and invite the four members,
-  lecturer, and course tutor.
 
 ## Phase 1 scope
 
