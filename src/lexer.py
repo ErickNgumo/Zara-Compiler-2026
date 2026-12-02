@@ -45,6 +45,7 @@ class Lexer:
     DATA_TYPES = frozenset({"Integer", "Float", "String", "Array", "Stack"})
     IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
     NUMBER = re.compile(r"(?:[0-9]+\.[0-9]+|[0-9]+)")
+    OPERATORS = ("==", "=", "*", "/", "-", ">")
 
     def tokenize(self, source: str) -> tuple[list[Token], list[LexicalError]]:
         """Return recognized tokens and recoverable errors for *source*."""
@@ -64,6 +65,16 @@ class Lexer:
                 else:
                     column += 1
                 offset += 1
+                continue
+
+            operator = next(
+                (candidate for candidate in self.OPERATORS if source.startswith(candidate, offset)),
+                None,
+            )
+            if operator is not None:
+                tokens.append(Token(TokenType.OPERATOR, operator, line, column))
+                offset += len(operator)
+                column += len(operator)
                 continue
 
             if char.isdigit():
