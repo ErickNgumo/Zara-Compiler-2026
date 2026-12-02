@@ -59,9 +59,11 @@ class Lexer:
         while offset < len(source):
             char = source[offset]
             if char.isspace():
-                if char == "\n":
+                if char in "\r\n":
                     line += 1
                     column = 1
+                    if char == "\r" and offset + 1 < len(source) and source[offset + 1] == "\n":
+                        offset += 1
                 else:
                     column += 1
                 offset += 1
