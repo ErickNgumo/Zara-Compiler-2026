@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 import re
+import argparse
+from pathlib import Path
+from typing import Sequence
 
 
 class TokenType(str, Enum):
@@ -149,3 +152,23 @@ class Lexer:
             column += 1
 
         return tokens, errors
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Print tokens and lexical errors for a UTF-8 source file."""
+
+    parser = argparse.ArgumentParser(description="Tokenize a Week 2 Zara source file")
+    parser.add_argument("source", type=Path, help="path to the Zara source file")
+    args = parser.parse_args(argv)
+    source = args.source.read_text(encoding="utf-8")
+    tokens, errors = Lexer().tokenize(source)
+
+    for token in tokens:
+        print(f"{token.line}:{token.column} {token.token_type.value} {token.lexeme!r}")
+    for error in errors:
+        print(f"{error.line}:{error.column} lexical error: {error.message}")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
