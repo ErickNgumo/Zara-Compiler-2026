@@ -1,0 +1,5 @@
+Integer count = 42
+Float ratio = 3.14
+String greeting = "hello Zara"
+if count > 0
+count == 42
