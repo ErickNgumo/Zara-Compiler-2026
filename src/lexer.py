@@ -44,6 +44,7 @@ class Lexer:
     KEYWORDS = frozenset({"if", "else", "do", "while", "for", "function", "method"})
     DATA_TYPES = frozenset({"Integer", "Float", "String", "Array", "Stack"})
     IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+    NUMBER = re.compile(r"(?:[0-9]+\.[0-9]+|[0-9]+)")
 
     def tokenize(self, source: str) -> tuple[list[Token], list[LexicalError]]:
         """Return recognized tokens and recoverable errors for *source*."""
@@ -63,6 +64,32 @@ class Lexer:
                 else:
                     column += 1
                 offset += 1
+                continue
+
+            if char.isdigit():
+                match = self.NUMBER.match(source, offset)
+                assert match is not None
+                lexeme = match.group()
+                end = match.end()
+                if end < len(source) and (source[end].isalnum() or source[end] in "_."):
+                    malformed_end = end + 1
+                    while malformed_end < len(source) and (
+                        source[malformed_end].isalnum() or source[malformed_end] in "_."
+                    ):
+                        malformed_end += 1
+                    malformed = source[offset:malformed_end]
+                    errors.append(
+                        LexicalError(f"Malformed numeric literal {malformed!r}", line, column)
+                    )
+                    offset = malformed_end
+                    column += len(malformed)
+                    continue
+                token_type = (
+                    TokenType.FLOAT_LITERAL if "." in lexeme else TokenType.INTEGER_LITERAL
+                )
+                tokens.append(Token(token_type, lexeme, line, column))
+                offset = end
+                column += len(lexeme)
                 continue
 
             match = self.IDENTIFIER.match(source, offset)
