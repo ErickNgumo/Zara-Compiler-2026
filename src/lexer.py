@@ -67,6 +67,29 @@ class Lexer:
                 offset += 1
                 continue
 
+            if char == '"':
+                start = offset
+                start_column = column
+                cursor = offset + 1
+                while cursor < len(source) and source[cursor] not in "\r\n\"":
+                    if source[cursor] == "\\" and cursor + 1 < len(source):
+                        cursor += 2
+                    else:
+                        cursor += 1
+                if cursor < len(source) and source[cursor] == '"':
+                    cursor += 1
+                    lexeme = source[start:cursor]
+                    tokens.append(Token(TokenType.STRING_LITERAL, lexeme, line, start_column))
+                    offset = cursor
+                    column += len(lexeme)
+                else:
+                    errors.append(
+                        LexicalError("Unterminated string literal", line, start_column)
+                    )
+                    offset = cursor
+                    column += cursor - start
+                continue
+
             operator = next(
                 (candidate for candidate in self.OPERATORS if source.startswith(candidate, offset)),
                 None,
