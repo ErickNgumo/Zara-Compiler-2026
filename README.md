@@ -1,182 +1,201 @@
 # Zara Compiler 2026
 
-Zara Compiler is a class project that incrementally implements a compiler for
-the Zara programming language. Phase 1 provides a small, tested, scope-aware
-symbol table for declaration metadata. It deliberately does not store runtime
-values or implement lexing, parsing, code generation, or execution.
+Zara Compiler is a Python 3.10+ class project developed in weekly compiler
+phases. The repository currently contains a scope-aware symbol table, a lexer,
+a recursive descent parser, and a canonical LR(1) shift-reduce parser. It has
+no third-party runtime dependencies. Parsing produces a shared syntax tree;
+semantic analysis, execution, and code generation are not implemented.
 
 ## Project structure
 
 ```text
-Zara-Compiler/
-├── src/
-│   ├── __init__.py
-│   └── symbol_table.py
-├── tests/
-│   ├── __init__.py
-│   └── test_symbol_table.py
-├── examples/
-│   └── declarations.zara
-├── main.py
-├── .gitignore
-└── README.md
+src/
+  lexer.py                       Tokenizer and token/error types
+  symbol_table.py                Phase 1 declaration metadata
+  parser_common.py               Shared AST, grammar, errors, and CLI support
+  parser_recursive_descent.py    Week 3 top-down parser
+  parser_shift_reduce.py         Week 4 canonical LR(1) parser
+tests/
+  test_lexer.py
+  test_symbol_table.py
+  test_parser_recursive_descent.py
+  test_parser_shift_reduce.py
+examples/
+  declarations.zara
+  lexer_week2.zara
+  parser_syntax.zara
+main.py                           Symbol-table demonstration
 ```
 
-## Supported data types
+## Symbol table
 
-- `Integer` — whole numbers
-- `Float` — decimal numbers
-- `String` — text values
-- `Array` — indexed elements, with optional element-type metadata
-- `Stack` — last-in, first-out elements, with optional element-type metadata
+`src/symbol_table.py` stores declaration metadata for `Integer`, `Float`,
+`String`, `Array`, and `Stack`. It supports scope-aware add, search, get,
+update, and get-all operations. Symbols can describe variables, functions,
+methods, and function/method parameters. It does not store runtime values.
 
-The proposed sample syntax is documented by
-`examples/declarations.zara`. The team should approve this syntax before the
-lexer and parser phases begin.
-
-## Symbol table operations
-
-- `add(symbol)` registers a declaration and rejects a duplicate name in the
-  same scope.
-- `search(name, scope)` returns whether an exact scoped declaration exists.
-- `get(name, scope)` retrieves a declaration or reports that it is unknown.
-- `update(name, scope, **changes)` updates declaration metadata.
-- `get_all()` returns every registered symbol in declaration order.
-
-Symbols distinguish variables, functions, and methods. Function and method
-symbols can include parameter metadata. The same name may be used in different
-scopes.
-
-## Run the demonstration
-
-Python 3.10 or newer is recommended. The project has no third-party runtime
-dependencies.
+Run the demonstration from the repository root:
 
 ```bash
 python main.py
 ```
 
-On systems where Python 3 is installed only as `python3`, use
-`python3 main.py` instead.
+## Lexer
 
-The demonstration registers the sample declarations, displays them, performs
-successful and unsuccessful searches, updates a symbol, rejects a duplicate,
-and prints the final table.
+`Lexer.tokenize(source)` returns `(tokens, errors)`. Tokens have
+`token_type`, `lexeme`, and one-based `line` and `column` fields. The lexer
+recognizes the five data types, identifiers, integer/float/string literals,
+the keywords `if`, `else`, `do`, `while`, `for`, `function`, `method`,
+`return`, `class`, `extends`, and `new`, and the operators `=`, `==`, `*`,
+`/`, `-`, and `>`. It also tokenizes the punctuation needed by the grammar.
+Keywords are case-sensitive; strings are double-quoted and backslash escapes
+the next character.
 
-## Run the tests
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-If the `python` alias is unavailable, replace it with `python3`.
-
-The test suite covers all five types, search, retrieval, updates, invalid
-updates, duplicates, separate scopes, functions, invalid types, and retrieval
-of all symbols.
-
-## Week 1 progress
-
-- [x] Created the minimal project structure.
-- [x] Defined all five Phase 1 Zara data types.
-- [x] Implemented symbol and parameter representations.
-- [x] Implemented scope-aware add, update, search, get, and get-all operations.
-- [x] Added variables, a function, parameters, and a local declaration sample.
-- [x] Added an executable demonstration.
-- [x] Added automated unit tests.
-- [x] Documented the Phase 1 implementation.
-- [ ] Confirm the proposed Zara declaration syntax with the group.
-
-## Phase 1 scope
-
-Phase 1 is limited to declaration storage and testing. Lexical analysis,
-parsing, full semantic analysis, error recovery, intermediate code,
-optimization, object-oriented execution, machine code, and user interfaces are
-reserved for later phases.
-
-## Week 2 lexical analysis
-
-The Week 2 lexer is implemented in `src/lexer.py` using regular expressions
-for identifier and numeric recognition. It returns tokens without changing or
-consulting the Week 1 symbol table.
-
-### Recognized tokens
-
-| Category | Lexemes recognized |
-| --- | --- |
-| Keywords | `if`, `else`, `do`, `while`, `for`, `function`, `method` |
-| Data types | `Integer`, `Float`, `String`, `Array`, `Stack` |
-| Identifiers | ASCII letter or underscore, followed by ASCII letters, digits, or underscores |
-| Integer literals | One or more decimal digits, such as `42` |
-| Float literals | Digits, a decimal point, then digits, such as `3.14` |
-| String literals | Double-quoted text; backslash escapes the next character |
-| Operators | `=`, `==`, `*`, `/`, `-`, `>` |
-
-Whitespace is skipped. Each `Token` carries `token_type`, original `lexeme`,
-and one-based `line` and `column`. `Lexer.tokenize(source)` returns
-`(tokens, errors)`, where each `LexicalError` contains a message and the
-one-based location. Unsupported characters, malformed numeric lexemes, and
-unterminated strings are reported; scanning continues after each error.
-
-### Run the lexer
-
-From the repository root:
+Run the lexer:
 
 ```bash
 python -m src.lexer examples/lexer_week2.zara
 ```
 
-To use the parser-facing interface from Python:
+## Selected parser grammar
+
+The assignment PDF names the language features but does not define formal
+productions. This project therefore selects a small conventional grammar to
+make the Week 3/4 parsers executable. It uses lower-case keywords to match the
+lexer, semicolon-terminated declarations/assignments/returns, braces for
+blocks, typed functions and methods, and `new Type()` for object construction.
+Only operators listed by the assignment are included; notably, addition,
+logical operators, array indexing, comments, and a `void` type are not part of
+this grammar.
+
+```ebnf
+program          = { class-declaration | function-declaration | statement } ;
+class-declaration = "class" IDENTIFIER [ "extends" IDENTIFIER ]
+                    "{" { field-declaration | method-declaration } "}" ;
+field-declaration = variable-declaration ";" ;
+function-declaration
+                  = "function" type IDENTIFIER "(" [ parameters ] ")" block ;
+method-declaration
+                  = "method" type IDENTIFIER "(" [ parameters ] ")" block ;
+parameters        = parameter { "," parameter } ;
+parameter         = type IDENTIFIER ;
+type              = "Integer" | "Float" | "String"
+                  | "Array" "<" type ">" | "Stack" "<" type ">"
+                  | IDENTIFIER ;
+variable-declaration
+                  = type IDENTIFIER [ "=" expression ] ;
+
+statement         = variable-declaration ";"
+                  | assignment ";"
+                  | expression ";"
+                  | "return" expression ";"
+                  | "if" "(" expression ")" block
+                    [ "else" ( block | if-statement ) ]
+                  | "for" "(" [ for-initializer ] ";"
+                    [ expression ] ";" [ assignment ] ")" block
+                  | "do" block "while" "(" expression ")" ";"
+                  | block ;
+if-statement      = "if" "(" expression ")" block
+                    [ "else" ( block | if-statement ) ] ;
+for-initializer   = variable-declaration | assignment ;
+assignment        = assignable "=" expression ;
+assignable        = IDENTIFIER { "." IDENTIFIER } ;
+block             = "{" { statement } "}" ;
+
+expression        = equality ;
+equality          = comparison { "==" comparison } ;
+comparison        = subtraction { ">" subtraction } ;
+subtraction       = product { "-" product } ;
+product            = unary { ( "*" | "/" ) unary } ;
+unary             = "-" unary | postfix ;
+postfix           = primary { "(" [ arguments ] ")" | "." IDENTIFIER } ;
+primary           = IDENTIFIER | INTEGER_LITERAL | FLOAT_LITERAL
+                  | STRING_LITERAL | "(" expression ")"
+                  | "new" IDENTIFIER "(" [ arguments ] ")" ;
+arguments         = expression { "," expression } ;
+```
+
+Binary operators associate left-to-right, with `*` and `/` binding more
+tightly than unary/binary `-`, then `>`, then `==`. Unary minus binds tighter
+than multiplication. `else` binds to the nearest unmatched `if`. The LR parser
+uses the same productions and this explicit precedence structure. Its table
+builder reports unresolved conflicts rather than silently selecting an
+arbitrary action. A user-defined type name and an expression identifier share
+the `IDENTIFIER` token, so the bottom-up parser uses canonical LR(1)
+lookaheads; assignment and expression postfixes share a production, with
+non-assignable targets rejected during reduction. The resulting LR(1) table
+currently has no unresolved conflicts.
+
+## Parser interface and AST
+
+Both parser classes accept the existing lexer token sequence and return the
+same frozen dataclass AST types from `src/parser_common.py`:
 
 ```python
 from pathlib import Path
 from src.lexer import Lexer
+from src.parser_recursive_descent import RecursiveDescentParser
 
-source = Path("examples/lexer_week2.zara").read_text(encoding="utf-8")
+source = Path("examples/parser_syntax.zara").read_text(encoding="utf-8")
 tokens, errors = Lexer().tokenize(source)
+if errors:
+    raise ValueError(errors)
+tree = RecursiveDescentParser().parse(tokens)
 ```
 
-The returned token list is the complete Week 2 handoff to a later parser;
-this module does not parse or validate Zara syntax.
+Use `ShiftReduceParser` instead to select the bottom-up parser. Both raise
+`ParseError` with a message, line, column, and expected terminals when syntax
+is invalid. The parser does not accept or hide lexer errors; callers should
+check the lexer error list before parsing.
 
-### Example
+AST nodes and principal attributes:
 
-Input in `examples/lexer_week2.zara`:
+| Node | Attributes |
+| --- | --- |
+| `Program` | `items` |
+| `TypeRef` | `name`, `arguments` |
+| `VariableDeclaration` | `type_ref`, `name`, `initializer` |
+| `FunctionDeclaration`, `MethodDeclaration` | `return_type`, `name`, `parameters`, `body` |
+| `ClassDeclaration` | `name`, `superclass`, `members` |
+| `Block` | `statements` |
+| `Assignment` | `target`, `value` |
+| `IfStatement` | `condition`, `then_branch`, `else_branch` |
+| `ForStatement` | `initializer`, `condition`, `update`, `body` |
+| `DoWhileStatement` | `body`, `condition` |
+| `ReturnStatement`, `ExpressionStatement` | `value` or `expression` |
+| `Identifier`, `Literal` | `name` or `value`, `literal_type` |
+| `BinaryExpression`, `UnaryExpression` | `operator`, operands |
+| `Attribute`, `Call`, `NewObject` | owner/callee/class name and children/arguments |
 
-```text
-Integer count = 42
-Float ratio = 3.14
-String greeting = "hello Zara"
-if count > 0
-count == 42
-```
+`Parameter` nodes contain `name` and `type_ref`. Collection types are nested
+`TypeRef` values, for example `Array<Integer>` becomes
+`TypeRef("Array", (TypeRef("Integer"),))`. String literal values in the AST
+have their quotes removed and escapes decoded. Downstream semantic analysis or
+code generation can recursively visit these nodes in source order; names are
+not resolved and types are not checked by the parsers.
 
-The first input line produces:
+## Run and test the parsers
 
-```text
-1:1 DATA_TYPE 'Integer'
-1:9 IDENTIFIER 'count'
-1:15 OPERATOR '='
-1:17 INTEGER_LITERAL '42'
-```
-
-### Run tests
+From the repository root, each parser has a command-line entry point that
+prints the AST and reports lexical or syntax errors:
 
 ```bash
+python -m src.parser_recursive_descent examples/parser_syntax.zara
+python -m src.parser_shift_reduce examples/parser_syntax.zara
+```
+
+The LR command also prints its shift/reduce trace. The LR parser exposes
+resolved table conflicts through `parser.conflicts` and the most recent parse
+operations through `parser.last_trace`.
+
+Run one parser's tests or the entire suite:
+
+```bash
+python -m unittest tests.test_parser_recursive_descent -v
+python -m unittest tests.test_parser_shift_reduce -v
 python -m unittest discover -s tests -v
 ```
 
-The lexer tests cover all implemented token categories, operator longest
-match, source locations and whitespace, malformed input, and recovery. The
-same command also runs the Week 1 symbol table tests.
-
-### Week 2 specification boundaries
-
-The assignment PDF does not define comment syntax, punctuation/delimiters,
-case sensitivity, escape rules, or a complete literal grammar. The Week 2
-lexer therefore does not recognize comments or punctuation, uses the literal
-forms listed above, and treats the displayed keyword/data-type spellings as
-case-sensitive. The existing `examples/declarations.zara` remains the
-proposed Week 1 syntax sample; its comments and punctuation are not accepted
-by this narrowly scoped Week 2 lexer. Confirm those language details with the
-group before extending the token set.
+The parser tests cover precedence and associativity, valid and invalid input,
+nested conditionals and loops, functions, methods, classes, inheritance,
+object construction, calls, and matching AST results from both parsers.

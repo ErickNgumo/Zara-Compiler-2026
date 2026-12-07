@@ -1,0 +1,32 @@
+class BaseCounter {
+    Integer value;
+
+    method Integer read() {
+        return value;
+    }
+}
+
+class Counter extends BaseCounter {
+    method Integer decrement(Integer amount) {
+        value = value - amount;
+        return value;
+    }
+}
+
+function Integer countDown(Integer start) {
+    Integer current = start;
+    for (Integer i = start; i > 0; i = i - 1) {
+        if (i == 1) {
+            current = current - 1;
+        } else {
+            current = current - 1;
+        }
+    }
+    do {
+        current = current - 1;
+    } while (current > 0);
+    return current;
+}
+
+Counter counter = new Counter();
+counter.decrement(1);

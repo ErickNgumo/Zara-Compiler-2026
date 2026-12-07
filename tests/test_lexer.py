@@ -65,6 +65,18 @@ class LexerTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual([token.lexeme for token in tokens], ["Integer", "amount", "=", "10"])
 
+    def test_parser_keywords_and_punctuation(self) -> None:
+        tokens, errors = self.lexer.tokenize(
+            "class extends new return ( ) { } , ; . < >"
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            [token.token_type for token in tokens],
+            [TokenType.KEYWORD] * 4
+            + [TokenType.PUNCTUATION] * 8
+            + [TokenType.OPERATOR],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

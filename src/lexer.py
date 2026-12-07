@@ -20,6 +20,7 @@ class TokenType(str, Enum):
     FLOAT_LITERAL = "FLOAT_LITERAL"
     STRING_LITERAL = "STRING_LITERAL"
     OPERATOR = "OPERATOR"
+    PUNCTUATION = "PUNCTUATION"
 
 
 @dataclass(frozen=True)
@@ -44,11 +45,26 @@ class LexicalError:
 class Lexer:
     """Scan the token categories explicitly named for Week 2 in the PDF."""
 
-    KEYWORDS = frozenset({"if", "else", "do", "while", "for", "function", "method"})
+    KEYWORDS = frozenset(
+        {
+            "if",
+            "else",
+            "do",
+            "while",
+            "for",
+            "function",
+            "method",
+            "return",
+            "class",
+            "extends",
+            "new",
+        }
+    )
     DATA_TYPES = frozenset({"Integer", "Float", "String", "Array", "Stack"})
     IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
     NUMBER = re.compile(r"(?:[0-9]+\.[0-9]+|[0-9]+)")
     OPERATORS = ("==", "=", "*", "/", "-", ">")
+    PUNCTUATION = frozenset({"(", ")", "{", "}", ",", ";", ".", "<"})
 
     def tokenize(self, source: str) -> tuple[list[Token], list[LexicalError]]:
         """Return recognized tokens and recoverable errors for *source*."""
@@ -103,6 +119,12 @@ class Lexer:
                 tokens.append(Token(TokenType.OPERATOR, operator, line, column))
                 offset += len(operator)
                 column += len(operator)
+                continue
+
+            if char in self.PUNCTUATION:
+                tokens.append(Token(TokenType.PUNCTUATION, char, line, column))
+                offset += 1
+                column += 1
                 continue
 
             if char.isdigit():
