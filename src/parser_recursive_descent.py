@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 from src.lexer import Token, TokenType
 from src.parser_common import (
@@ -18,6 +19,7 @@ from src.parser_common import (
     ForStatement,
     FunctionDeclaration,
     Identifier,
+    Index,
     IfStatement,
     Literal,
     MethodDeclaration,
@@ -27,6 +29,7 @@ from src.parser_common import (
     Program,
     ReturnStatement,
     Statement,
+    SourceSpan,
     TypeRef,
     UnaryExpression,
     VariableDeclaration,
@@ -56,7 +59,7 @@ class RecursiveDescentParser:
                 items.append(self._parse_function())
             else:
                 items.append(self._parse_statement())
-        return Program(tuple(items))
+        return self._mark(Program(tuple(items)), 0)
 
     def _current(self) -> Token | None:
         if self._index < len(self._tokens):
@@ -97,6 +100,16 @@ class RecursiveDescentParser:
             self._raise("Expected an identifier", ("IDENTIFIER",))
         return self._advance()
 
+    def _mark(self, node, start: int, end: int | None = None):
+        """Attach the source range covered by tokens [start, end)."""
+        stop = self._index if end is None else end
+        if start >= stop:
+            return node
+        first, last = self._tokens[start], self._tokens[stop - 1]
+        return replace(node, span=SourceSpan(
+            first.line, first.column, last.line, last.column + len(last.lexeme)
+        ))
+
     def _raise(self, message: str, expected: tuple[str, ...] = ()) -> None:
         token = self._current()
         if token is None:
@@ -121,6 +134,7 @@ class RecursiveDescentParser:
         )
 
     def _parse_type(self) -> TypeRef:
+        start = self._index
         token = self._current()
         if token is None:
             self._raise("Expected a type")
@@ -131,20 +145,22 @@ class RecursiveDescentParser:
                 self._expect("<")
                 argument = self._parse_type()
                 self._expect(">")
-                return TypeRef(symbol, (argument,))
-            return TypeRef(symbol)
+                return self._mark(TypeRef(symbol, (argument,)), start)
+            return self._mark(TypeRef(symbol), start)
         if token.token_type is TokenType.IDENTIFIER:
             self._advance()
-            return TypeRef(token.lexeme)
+            return self._mark(TypeRef(token.lexeme), start)
         self._raise("Expected a type", ("Integer", "Float", "String", "Array", "Stack", "IDENTIFIER"))
 
     def _parse_variable_declaration(self) -> VariableDeclaration:
+        start = self._index
         type_ref = self._parse_type()
         name = self._expect_identifier().lexeme
         initializer = self._parse_expression() if self._match("=") else None
-        return VariableDeclaration(type_ref, name, initializer)
+        return self._mark(VariableDeclaration(type_ref, name, initializer), start)
 
     def _parse_class(self) -> ClassDeclaration:
+        start = self._index
         self._expect("class")
         name = self._expect_identifier().lexeme
         superclass = None
@@ -161,38 +177,42 @@ class RecursiveDescentParser:
                 members.append(self._parse_variable_declaration())
                 self._expect(";")
         self._expect("}")
-        return ClassDeclaration(name, superclass, tuple(members))
+        return self._mark(ClassDeclaration(name, superclass, tuple(members)), start)
 
     def _parse_function(self) -> FunctionDeclaration:
+        start = self._index
         self._expect("function")
         return_type = self._parse_type()
         name = self._expect_identifier().lexeme
         parameters = self._parse_parameters()
         body = self._parse_block()
-        return FunctionDeclaration(return_type, name, parameters, body)
+        return self._mark(FunctionDeclaration(return_type, name, parameters, body), start)
 
     def _parse_method(self) -> MethodDeclaration:
+        start = self._index
         self._expect("method")
         return_type = self._parse_type()
         name = self._expect_identifier().lexeme
         parameters = self._parse_parameters()
         body = self._parse_block()
-        return MethodDeclaration(return_type, name, parameters, body)
+        return self._mark(MethodDeclaration(return_type, name, parameters, body), start)
 
     def _parse_parameters(self) -> tuple[Parameter, ...]:
         self._expect("(")
         parameters = []
         if not self._at(")"):
             while True:
+                start = self._index
                 type_ref = self._parse_type()
                 name = self._expect_identifier().lexeme
-                parameters.append(Parameter(name, type_ref))
+                parameters.append(self._mark(Parameter(name, type_ref), start))
                 if not self._match(","):
                     break
         self._expect(")")
         return tuple(parameters)
 
     def _parse_block(self) -> Block:
+        start = self._index
         self._expect("{")
         statements = []
         while not self._at("}"):
@@ -200,13 +220,14 @@ class RecursiveDescentParser:
                 self._raise("Expected '}' to close block", ("}",))
             statements.append(self._parse_statement())
         self._expect("}")
-        return Block(tuple(statements))
+        return self._mark(Block(tuple(statements)), start)
 
     def _parse_statement(self) -> Statement:
+        start = self._index
         if self._is_variable_declaration():
             declaration = self._parse_variable_declaration()
             self._expect(";")
-            return declaration
+            return self._mark(declaration, start)
         if self._at("{"):
             return self._parse_block()
         if self._at("if"):
@@ -219,7 +240,7 @@ class RecursiveDescentParser:
             self._advance()
             value = self._parse_expression()
             self._expect(";")
-            return ReturnStatement(value)
+            return self._mark(ReturnStatement(value), start)
 
         expression = self._parse_expression()
         if self._match("="):
@@ -227,11 +248,12 @@ class RecursiveDescentParser:
                 self._raise("Assignment target must be a variable or field")
             value = self._parse_expression()
             self._expect(";")
-            return Assignment(expression, value)
+            return self._mark(Assignment(expression, value), start)
         self._expect(";")
-        return ExpressionStatement(expression)
+        return self._mark(ExpressionStatement(expression), start)
 
     def _parse_if(self) -> IfStatement:
+        start = self._index
         self._expect("if")
         self._expect("(")
         condition = self._parse_expression()
@@ -240,9 +262,10 @@ class RecursiveDescentParser:
         else_branch: Block | IfStatement | None = None
         if self._match("else"):
             else_branch = self._parse_if() if self._at("if") else self._parse_block()
-        return IfStatement(condition, then_branch, else_branch)
+        return self._mark(IfStatement(condition, then_branch, else_branch), start)
 
     def _parse_for(self) -> ForStatement:
+        start = self._index
         self._expect("for")
         self._expect("(")
         initializer: VariableDeclaration | Assignment | None = None
@@ -256,16 +279,18 @@ class RecursiveDescentParser:
         self._expect(";")
         update = None if self._at(")") else self._parse_assignment()
         self._expect(")")
-        return ForStatement(initializer, condition, update, self._parse_block())
+        return self._mark(ForStatement(initializer, condition, update, self._parse_block()), start)
 
     def _parse_assignment(self) -> Assignment:
+        start = self._index
         target = self._parse_postfix()
         if not is_assignment_target(target):
             self._raise("Assignment target must be a variable or field")
         self._expect("=")
-        return Assignment(target, self._parse_expression())
+        return self._mark(Assignment(target, self._parse_expression()), start)
 
     def _parse_do_while(self) -> DoWhileStatement:
+        start = self._index
         self._expect("do")
         body = self._parse_block()
         self._expect("while")
@@ -273,7 +298,7 @@ class RecursiveDescentParser:
         condition = self._parse_expression()
         self._expect(")")
         self._expect(";")
-        return DoWhileStatement(body, condition)
+        return self._mark(DoWhileStatement(body, condition), start)
 
     def _parse_expression(self) -> Expression:
         return self._parse_equality()
@@ -281,31 +306,37 @@ class RecursiveDescentParser:
     def _parse_equality(self) -> Expression:
         expression = self._parse_comparison()
         while self._match("=="):
-            expression = BinaryExpression("==", expression, self._parse_comparison())
+            right = self._parse_comparison()
+            expression = replace(BinaryExpression("==", expression, right), span=_joined_span(expression, right))
         return expression
 
     def _parse_comparison(self) -> Expression:
         expression = self._parse_additive()
         while self._match(">"):
-            expression = BinaryExpression(">", expression, self._parse_additive())
+            right = self._parse_additive()
+            expression = replace(BinaryExpression(">", expression, right), span=_joined_span(expression, right))
         return expression
 
     def _parse_additive(self) -> Expression:
         expression = self._parse_multiplicative()
         while self._match("-"):
-            expression = BinaryExpression("-", expression, self._parse_multiplicative())
+            right = self._parse_multiplicative()
+            expression = replace(BinaryExpression("-", expression, right), span=_joined_span(expression, right))
         return expression
 
     def _parse_multiplicative(self) -> Expression:
         expression = self._parse_unary()
         while self._at("*") or self._at("/"):
             operator = self._advance().lexeme
-            expression = BinaryExpression(operator, expression, self._parse_unary())
+            right = self._parse_unary()
+            expression = replace(BinaryExpression(operator, expression, right), span=_joined_span(expression, right))
         return expression
 
     def _parse_unary(self) -> Expression:
-        if self._match("-"):
-            return UnaryExpression("-", self._parse_unary())
+        if self._at("-"):
+            operator = self._advance()
+            operand = self._parse_unary()
+            return replace(UnaryExpression("-", operand), span=_joined_span_from_token(operator, operand))
         return self._parse_postfix()
 
     def _parse_postfix(self) -> Expression:
@@ -313,28 +344,34 @@ class RecursiveDescentParser:
         while True:
             if self._match("("):
                 arguments = self._parse_arguments_after_open()
-                expression = Call(expression, arguments)
+                expression = replace(Call(expression, arguments), span=_joined_span(expression, self._tokens[self._index - 1]))
             elif self._match("."):
-                expression = Attribute(expression, self._expect_identifier().lexeme)
+                token = self._expect_identifier()
+                expression = replace(Attribute(expression, token.lexeme), span=_joined_span(expression, token))
+            elif self._match("["):
+                index = self._parse_expression()
+                closing = self._expect("]")
+                expression = replace(Index(expression, index), span=_joined_span(expression, closing))
             else:
                 return expression
 
     def _parse_primary(self) -> Expression:
+        start = self._index
         token = self._current()
         if token is None:
             self._raise("Expected an expression")
         if token.token_type is TokenType.IDENTIFIER:
             self._advance()
-            return Identifier(token.lexeme)
+            return self._mark(Identifier(token.lexeme), self._index - 1)
         if token.token_type is TokenType.INTEGER_LITERAL:
             self._advance()
-            return Literal(int(token.lexeme), TokenType.INTEGER_LITERAL.value)
+            return self._mark(Literal(int(token.lexeme), TokenType.INTEGER_LITERAL.value), self._index - 1)
         if token.token_type is TokenType.FLOAT_LITERAL:
             self._advance()
-            return Literal(float(token.lexeme), TokenType.FLOAT_LITERAL.value)
+            return self._mark(Literal(float(token.lexeme), TokenType.FLOAT_LITERAL.value), self._index - 1)
         if token.token_type is TokenType.STRING_LITERAL:
             self._advance()
-            return Literal(decode_string_literal(token.lexeme), TokenType.STRING_LITERAL.value)
+            return self._mark(Literal(decode_string_literal(token.lexeme), TokenType.STRING_LITERAL.value), self._index - 1)
         if self._match("("):
             expression = self._parse_expression()
             self._expect(")")
@@ -342,7 +379,8 @@ class RecursiveDescentParser:
         if self._match("new"):
             class_name = self._expect_identifier().lexeme
             self._expect("(")
-            return NewObject(class_name, self._parse_arguments_after_open())
+            result = NewObject(class_name, self._parse_arguments_after_open())
+            return self._mark(result, start)
         self._raise(
             "Expected an expression",
             ("IDENTIFIER", "INTEGER_LITERAL", "FLOAT_LITERAL", "STRING_LITERAL", "(", "new"),
@@ -357,6 +395,23 @@ class RecursiveDescentParser:
                     break
         self._expect(")")
         return tuple(arguments)
+
+
+def _joined_span(left, right) -> SourceSpan | None:
+    left_span = left.span if hasattr(left, "span") else None
+    right_span = right.span if hasattr(right, "span") else None
+    if left_span is None or right_span is None:
+        if left_span is not None and hasattr(right, "line"):
+            return SourceSpan(left_span.start_line, left_span.start_column, right.line, right.column + len(right.lexeme))
+        return left_span or right_span
+    return SourceSpan(left_span.start_line, left_span.start_column, right_span.end_line, right_span.end_column)
+
+
+def _joined_span_from_token(token: Token, right) -> SourceSpan | None:
+    right_span = right.span if hasattr(right, "span") else None
+    if right_span is None:
+        return None
+    return SourceSpan(token.line, token.column, right_span.end_line, right_span.end_column)
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the recursive descent parser on a Zara source file."""

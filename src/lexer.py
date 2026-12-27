@@ -64,7 +64,7 @@ class Lexer:
     IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
     NUMBER = re.compile(r"(?:[0-9]+\.[0-9]+|[0-9]+)")
     OPERATORS = ("==", "=", "*", "/", "-", ">")
-    PUNCTUATION = frozenset({"(", ")", "{", "}", ",", ";", ".", "<"})
+    PUNCTUATION = frozenset({"(", ")", "{", "}", "[", "]", ",", ";", ".", "<"})
 
     def tokenize(self, source: str) -> tuple[list[Token], list[LexicalError]]:
         """Return recognized tokens and recoverable errors for *source*."""

@@ -74,6 +74,16 @@ class ShiftReduceParserTests(unittest.TestCase):
         with self.assertRaisesRegex(ParseError, "Assignment target"):
             self.parser.parse(tokens)
 
+    def test_array_indexing_matches_top_down_and_has_source_span(self) -> None:
+        tokens, errors = self.lexer.tokenize("Array<Integer> values;\nvalues[2] = values[0];")
+        self.assertEqual(errors, [])
+        bottom_up = self.parser.parse(tokens)
+        top_down = RecursiveDescentParser().parse(tokens)
+        self.assertEqual(bottom_up, top_down)
+        assignment = bottom_up.items[1]
+        self.assertEqual(assignment.target.index.value, 2)
+        self.assertEqual(assignment.span.start_line, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

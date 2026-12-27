@@ -6,10 +6,12 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from collections.abc import Sequence
 from functools import lru_cache
+from dataclasses import replace
 
 from src.lexer import Token, TokenType
 from src.parser_common import (
     LR_PRODUCTIONS,
+    ASTNode,
     Assignment,
     Attribute,
     BinaryExpression,
@@ -21,6 +23,7 @@ from src.parser_common import (
     ForStatement,
     FunctionDeclaration,
     Identifier,
+    Index,
     IfStatement,
     Literal,
     MethodDeclaration,
@@ -304,6 +307,8 @@ class ShiftReduceParser:
                     del values[-count:]
                     del states[-count:]
                 value = self._reduce(production, children)
+                if isinstance(value, ASTNode) and value.span is None:
+                    value = replace(value, span=_children_span(children))
                 rhs = " ".join(production.rhs) if production.rhs else "epsilon"
                 trace.append(f"reduce {production.lhs} -> {rhs}")
                 next_state = self._gotos.get((states[-1], production.lhs))
@@ -379,11 +384,13 @@ class ShiftReduceParser:
             return children[1]
         if action == "assignment":
             target = children[0]
-            if not isinstance(target, (Identifier, Attribute)) or not is_assignment_target(target):
+            if not isinstance(target, (Identifier, Attribute, Index)) or not is_assignment_target(target):
                 raise ParseError("Assignment target must be a variable or field", children[1])  # type: ignore[arg-type]
             return Assignment(target, children[2])  # type: ignore[arg-type]
         if action == "attribute":
             return Attribute(children[0], _lexeme(children[-1]))  # type: ignore[arg-type]
+        if action == "index":
+            return Index(children[0], children[2])  # type: ignore[arg-type]
         if action == "return":
             return ReturnStatement(children[1])  # type: ignore[arg-type]
         if action == "if":
@@ -437,6 +444,20 @@ def _lexeme(value: object) -> str:
     if not isinstance(value, Token):
         raise RuntimeError(f"Expected token on parser value stack, got {value!r}")
     return value.lexeme
+
+
+def _children_span(children: list[object]):
+    from src.parser_common import SourceSpan
+
+    def span_of(value):
+        if isinstance(value, Token):
+            return SourceSpan(value.line, value.column, value.line, value.column + len(value.lexeme))
+        return getattr(value, "span", None)
+
+    spans = [span for child in children if (span := span_of(child)) is not None]
+    if not spans:
+        return None
+    return SourceSpan(spans[0].start_line, spans[0].start_column, spans[-1].end_line, spans[-1].end_column)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
