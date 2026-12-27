@@ -38,18 +38,20 @@ class Binding:
 
 
 class _Scope:
-    def __init__(self, name: str, parent: _Scope | None = None) -> None:
+    """Current lexical context; SymbolTable owns lookup and parent traversal."""
+
+    def __init__(self, name: str, parent: _Scope | None, table: SymbolTable,
+                 bindings: dict[tuple[str, str], Binding]) -> None:
         self.name = name
         self.parent = parent
-        self.bindings: dict[str, Binding] = {}
+        self._table = table
+        self._bindings = bindings
 
     def resolve(self, name: str) -> Binding | None:
-        scope: _Scope | None = self
-        while scope is not None:
-            if name in scope.bindings:
-                return scope.bindings[name]
-            scope = scope.parent
-        return None
+        symbol = self._table.resolve(name, self.name)
+        if symbol is None:
+            return None
+        return self._bindings.get((symbol.scope, symbol.name))
 
 
 _ERROR = TypeRef("<error>")
@@ -63,7 +65,8 @@ class SemanticAnalyzer:
     def __init__(self) -> None:
         self.symbol_table = SymbolTable()
         self.diagnostics: list[Diagnostic] = []
-        self._global = _Scope("Global")
+        self._bindings: dict[tuple[str, str], Binding] = {}
+        self._global = _Scope("Global", None, self.symbol_table, self._bindings)
         self._scope = self._global
         self._classes: dict[str, ClassDeclaration] = {}
         self._class_scope: _Scope | None = None
@@ -75,7 +78,8 @@ class SemanticAnalyzer:
     def analyze(self, program: Program) -> tuple[Diagnostic, ...]:
         self.symbol_table = SymbolTable()
         self.diagnostics = []
-        self._global = _Scope("Global")
+        self._bindings = {}
+        self._global = _Scope("Global", None, self.symbol_table, self._bindings)
         self._scope = self._global
         self._classes = {}
         self._scope_counter = 0
@@ -83,7 +87,7 @@ class SemanticAnalyzer:
         # recursion, forward function calls, and forward class references.
         for item in program.items:
             if isinstance(item, ClassDeclaration):
-                if item.name in self._classes or item.name in self._global.bindings:
+                if item.name in self._classes or self.symbol_table.search(item.name, self._global.name):
                     self._report("SEM_DUPLICATE", item, f"Duplicate declaration {item.name!r}")
                 else:
                     self._classes[item.name] = item
@@ -103,8 +107,10 @@ class SemanticAnalyzer:
                 self._check_statement(item)
         return tuple(self.diagnostics)
 
-    def _report(self, code: str, node: object, message: str) -> None:
-        span = getattr(node, "span", None)
+    def _report(self, code: str, node: object, message: str, *, operator: bool = False) -> None:
+        span = node if isinstance(node, SourceSpan) else getattr(node, "span", None)
+        if operator and not isinstance(node, SourceSpan):
+            span = getattr(node, "operator_span", None) or span
         if not isinstance(span, SourceSpan):
             span = None
         self.diagnostics.append(Diagnostic(
@@ -113,42 +119,41 @@ class SemanticAnalyzer:
 
     def _new_scope(self, label: str) -> _Scope:
         self._scope_counter += 1
-        return _Scope(f"{self._scope.name}/{label}#{self._scope_counter}", self._scope)
+        name = f"{self._scope.name}/{label}#{self._scope_counter}"
+        self.symbol_table.define_scope(name, self._scope.name)
+        return _Scope(name, self._scope, self.symbol_table, self._bindings)
 
-    def _representable_symbol(self, binding: Binding, node: object) -> None:
-        names = {"Integer": DataType.INTEGER, "Float": DataType.FLOAT,
-                 "String": DataType.STRING, "Array": DataType.ARRAY,
-                 "Stack": DataType.STACK}
-        data_type = names.get(binding.type_ref.name)
-        if data_type is None:
-            return
-        element_type = None
-        if binding.type_ref.arguments:
-            element_type = names.get(binding.type_ref.arguments[0].name)
-        kind = {"function": SymbolKind.FUNCTION, "method": SymbolKind.METHOD}.get(
-            binding.kind, SymbolKind.VARIABLE
-        )
+    def _table_type(self, type_ref: TypeRef) -> DataType:
+        return {"Integer": DataType.INTEGER, "Float": DataType.FLOAT,
+                "String": DataType.STRING, "Array": DataType.ARRAY,
+                "Stack": DataType.STACK}.get(type_ref.name, DataType.CLASS)
+
+    def _representable_symbol(self, binding: Binding) -> Symbol:
+        data_type = self._table_type(binding.type_ref)
+        element_type = (self._table_type(binding.type_ref.arguments[0])
+                        if binding.type_ref.arguments else None)
+        kind = {"function": SymbolKind.FUNCTION, "method": SymbolKind.METHOD,
+                "class": SymbolKind.CLASS}.get(binding.kind, SymbolKind.VARIABLE)
         params = tuple(
-            TableParameter(f"arg{index}", names[param.name])
+            TableParameter(f"arg{index}", self._table_type(param))
             for index, param in enumerate(binding.parameters)
-            if param.name in names
         )
-        try:
-            self.symbol_table.add(Symbol(binding.name, data_type, kind, binding.scope,
-                                         element_type, params))
-        except (DuplicateSymbolError, ValueError):
-            # The richer semantic scope emits the user-facing duplicate once.
-            pass
+        return Symbol(binding.name, data_type, kind, binding.scope, element_type, params)
 
     def _declare(self, binding: Binding, node: object) -> bool:
-        if binding.name in self._scope.bindings:
+        if self.symbol_table.search(binding.name, self._scope.name):
             self._report("SEM_DUPLICATE", node,
                          f"Duplicate declaration {binding.name!r} in this scope")
             return False
         registered = Binding(binding.name, binding.type_ref, binding.kind,
                              binding.parameters, self._scope.name)
-        self._scope.bindings[binding.name] = registered
-        self._representable_symbol(registered, node)
+        try:
+            self.symbol_table.add(self._representable_symbol(registered))
+        except DuplicateSymbolError:
+            self._report("SEM_DUPLICATE", node,
+                         f"Duplicate declaration {binding.name!r} in this scope")
+            return False
+        self._bindings[(registered.scope, registered.name)] = registered
         return True
 
     def _check_type(self, type_ref: TypeRef, node: object) -> TypeRef:
@@ -177,14 +182,16 @@ class SemanticAnalyzer:
             return
         if declaration.initializer is not None:
             actual = self._expr(declaration.initializer)
-            self._require_assignable(declared, actual, declaration, "initializer")
+            self._require_assignable(declared, actual, declaration.initializer, "initializer")
 
     def _check_class(self, declaration: ClassDeclaration) -> None:
         if declaration.superclass and declaration.superclass not in self._classes:
             self._report("SEM_UNKNOWN_TYPE", declaration, f"Unknown superclass {declaration.superclass!r}")
         old_scope, old_class = self._scope, self._class_scope
         old_class_name = self._current_class_name
-        class_scope = _Scope(f"Global/class:{declaration.name}", self._global)
+        class_scope_name = f"Global/class:{declaration.name}"
+        self.symbol_table.define_scope(class_scope_name, self._global.name)
+        class_scope = _Scope(class_scope_name, self._global, self.symbol_table, self._bindings)
         self._scope, self._class_scope = class_scope, class_scope
         self._current_class_name = declaration.name
         for member in declaration.members:
@@ -205,11 +212,15 @@ class SemanticAnalyzer:
     def _check_callable(self, declaration: FunctionDeclaration | MethodDeclaration) -> None:
         expected = self._check_type(declaration.return_type, declaration)
         old_scope, old_function, old_seen = self._scope, self._function, self._return_seen
-        self._scope = _Scope(f"{old_scope.name}/{declaration.name}", old_scope)
+        self._scope_counter += 1
+        callable_scope_name = f"{old_scope.name}/{declaration.name}#{self._scope_counter}"
+        self.symbol_table.define_scope(callable_scope_name, old_scope.name)
+        self._scope = _Scope(callable_scope_name, old_scope, self.symbol_table, self._bindings)
         self._function, self._return_seen = declaration, False
         for parameter in declaration.parameters:
-            param_type = self._check_type(parameter.type_ref, declaration)
-            self._declare(Binding(parameter.name, param_type), declaration)
+            param_type = self._check_type(parameter.type_ref, parameter)
+            self._declare(Binding(parameter.name, param_type),
+                          parameter.name_span or parameter)
         always_returns = self._check_block(declaration.body, new_scope=False)
         if expected != _ERROR and not always_returns:
             self._report("SEM_MISSING_RETURN", declaration,
@@ -233,7 +244,7 @@ class SemanticAnalyzer:
         elif isinstance(statement, Assignment):
             target = self._expr(statement.target, as_target=True)
             value = self._expr(statement.value)
-            self._require_assignable(target, value, statement, "assignment")
+            self._require_assignable(target, value, statement.value, "assignment")
         elif isinstance(statement, Block):
             return self._check_block(statement)
         elif isinstance(statement, ExpressionStatement):
@@ -244,7 +255,7 @@ class SemanticAnalyzer:
                 self._expr(statement.value)
             else:
                 actual = self._expr(statement.value)
-                self._require_assignable(self._function.return_type, actual, statement, "return")
+                self._require_assignable(self._function.return_type, actual, statement.value, "return")
             return True
         elif isinstance(statement, IfStatement):
             self._check_condition(statement.condition)
@@ -314,8 +325,11 @@ class SemanticAnalyzer:
         if isinstance(expression, Index):
             owner = self._expr(expression.owner)
             index_type = self._expr(expression.index)
-            if index_type not in {TypeRef("Integer"), _ERROR}:
-                self._report("SEM_INDEX_TYPE", expression.index, "Array index must be Integer")
+            if index_type != TypeRef("Integer"):
+                if index_type != _ERROR:
+                    self._report("SEM_INDEX_TYPE", expression.index,
+                                 "Array index must be Integer")
+                return _ERROR
             if owner == _ERROR:
                 return _ERROR
             if owner.name != "Array" or len(owner.arguments) != 1:
@@ -338,7 +352,8 @@ class SemanticAnalyzer:
             if expression.operator in {"*", "/", "-", ">"}:
                 if left.name not in _NUMBER_TYPES or right.name not in _NUMBER_TYPES:
                     self._report("SEM_OPERATOR_TYPE", expression,
-                                 f"Operator {expression.operator} requires numeric operands")
+                                 f"Operator {expression.operator} requires numeric operands",
+                                 operator=True)
                     return _ERROR
                 if (expression.operator == "/" and isinstance(expression.right, Literal)
                         and expression.right.value == 0):
@@ -351,7 +366,7 @@ class SemanticAnalyzer:
             if expression.operator == "==":
                 compatible = left == right or {left.name, right.name} <= _NUMBER_TYPES
                 if not compatible:
-                    self._report("SEM_EQUALITY_TYPE", expression,
+                    self._report("SEM_EQUALITY_TYPE", expression.operator_span or expression,
                                  f"Cannot compare {format_type(left)} and {format_type(right)}")
                     return _ERROR
                 return TypeRef("Boolean")
@@ -394,6 +409,14 @@ class SemanticAnalyzer:
                 self._report("SEM_UNDECLARED", callee, f"Undeclared function {callee.name!r}")
                 return _ERROR
             if binding.kind != "function":
+                if binding.kind == "method" and self._current_class_name is not None:
+                    method = self._find_method(self._current_class_name, callee.name)
+                    if method is not None:
+                        method_binding = Binding(
+                            method.name, method.return_type, "method",
+                            tuple(parameter.type_ref for parameter in method.parameters),
+                        )
+                        return self._check_arguments(method_binding, argument_types, call)
                 self._report("SEM_NOT_CALLABLE", callee, f"{callee.name!r} is not a function")
                 return _ERROR
             return self._check_arguments(binding, argument_types, call)
@@ -405,7 +428,8 @@ class SemanticAnalyzer:
                     if len(argument_types) != 1:
                         self._report("SEM_ARGUMENT_COUNT", call, "push expects one argument")
                     elif argument_types:
-                        self._require_assignable(element_type, argument_types[0], call, "push")
+                        self._require_assignable(element_type, argument_types[0],
+                                                 call.arguments[0], "push")
                     return _VOID
                 if argument_types:
                     self._report("SEM_ARGUMENT_COUNT", call, f"{callee.name} expects no arguments")
@@ -433,8 +457,9 @@ class SemanticAnalyzer:
         if len(actual) != len(binding.parameters):
             self._report("SEM_ARGUMENT_COUNT", node,
                          f"{binding.name} expects {len(binding.parameters)} arguments, got {len(actual)}")
-        for expected, got in zip(binding.parameters, actual):
-            self._require_assignable(expected, got, node, f"argument to {binding.name}")
+        for expected, got, argument in zip(binding.parameters, actual,
+                                           getattr(node, "arguments", ())):
+            self._require_assignable(expected, got, argument, f"argument to {binding.name}")
         return binding.type_ref
 
     def _find_field(self, class_name: str, name: str) -> VariableDeclaration | None:

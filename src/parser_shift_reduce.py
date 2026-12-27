@@ -325,6 +325,13 @@ class ShiftReduceParser:
                 result = values[-1]
                 if not isinstance(result, Program):
                     raise RuntimeError("LR parser accepted without producing a Program")
+                if result.span is None and tokens:
+                    first, last = tokens[0], tokens[-1]
+                    from src.parser_common import SourceSpan
+                    result = replace(result, span=SourceSpan(
+                        first.line, first.column, last.line,
+                        last.column + len(last.lexeme),
+                    ))
                 return result
             raise RuntimeError(f"Unknown SLR action: {operation}")
 
@@ -367,7 +374,8 @@ class ShiftReduceParser:
                 children[6],  # type: ignore[arg-type]
             )
         if action == "parameter":
-            return Parameter(_lexeme(children[1]), children[0])  # type: ignore[arg-type]
+            return Parameter(_lexeme(children[1]), children[0],
+                             name_span=_source_token_span(children[1]))  # type: ignore[arg-type]
         if action in {"type_integer", "type_float", "type_string"}:
             return TypeRef(_lexeme(children[0]))
         if action in {"type_array", "type_stack"}:
@@ -413,10 +421,12 @@ class ShiftReduceParser:
         if action == "expression_statement":
             return ExpressionStatement(children[0])  # type: ignore[arg-type]
         if action in {"binary_eq", "binary_gt", "binary_minus", "binary_times", "binary_divide"}:
+            operator_token = children[1]
             return BinaryExpression(
                 {"binary_eq": "==", "binary_gt": ">", "binary_minus": "-", "binary_times": "*", "binary_divide": "/"}[action],
                 children[0],  # type: ignore[arg-type]
                 children[2],  # type: ignore[arg-type]
+                operator_span=_source_token_span(operator_token),
             )
         if action == "unary_minus":
             return UnaryExpression("-", children[1])  # type: ignore[arg-type]
@@ -444,6 +454,14 @@ def _lexeme(value: object) -> str:
     if not isinstance(value, Token):
         raise RuntimeError(f"Expected token on parser value stack, got {value!r}")
     return value.lexeme
+
+
+def _source_token_span(value: object):
+    from src.parser_common import SourceSpan
+
+    if not isinstance(value, Token):
+        return None
+    return SourceSpan(value.line, value.column, value.line, value.column + len(value.lexeme))
 
 
 def _children_span(children: list[object]):

@@ -55,6 +55,7 @@ class Program(ASTNode):
 class Parameter(ASTNode):
     name: str
     type_ref: TypeRef
+    name_span: SourceSpan | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,7 @@ class BinaryExpression(Expression):
     operator: str
     left: Expression
     right: Expression
+    operator_span: SourceSpan | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)

@@ -26,6 +26,10 @@ prevents most follow-on type errors after a failed name or type lookup.
   are collected first, enabling recursion, forward calls, and forward class
   references. Parameters and locals follow source order. Nested blocks may
   shadow enclosing declarations; lookup selects the nearest scope.
+* `SymbolTable` stores each declaration and owns parent-scope resolution.
+  Semantic bindings retain complete `TypeRef` and signature details keyed by
+  the resolved table scope/name; the table's Week 1 enum remains a compact
+  summary for primitive/container categories and the added `Class` category.
 * A non-void function or method must return on every path. A return counts as
   guaranteed; an `if` needs both branches to return; a `do-while` counts when
   its body returns because it executes once. A `for` is not assumed to run.
@@ -37,6 +41,10 @@ prevents most follow-on type errors after a failed name or type lookup.
   deliberately isolated in `_find_field` and `_find_method` for Erick's OOP
   work. Constructors are not declared by the current grammar, so `new C()`
   takes no arguments.
+* Inside a method, a bare call to a method declared in the current class is an
+  implicit-receiver call. This supports method recursion and forward calls,
+  matching the existing implicit access to class fields. Calls on another
+  object still use `object.method(...)`.
 
 ## Diagnostics
 

@@ -69,6 +69,17 @@ class SymbolTableTests(unittest.TestCase):
         self.assertEqual(len(self.table), 2)
         self.assertEqual(self.table.get("value", "showValue").data_type, DataType.STRING)
 
+    def test_resolve_walks_nearest_parent_scope(self) -> None:
+        self.table.define_scope("Global/function", "Global")
+        self.table.define_scope("Global/function/block", "Global/function")
+        self.table.add(Symbol("value", DataType.INTEGER, scope="Global"))
+        self.table.add(Symbol("value", DataType.FLOAT, scope="Global/function"))
+        self.assertEqual(self.table.resolve("value", "Global/function/block").data_type,
+                         DataType.FLOAT)
+        self.assertEqual(self.table.resolve("value", "Global").data_type,
+                         DataType.INTEGER)
+        self.assertIsNone(self.table.resolve("missing", "Global/function/block"))
+
     def test_register_function(self) -> None:
         function = Symbol(
             "average",

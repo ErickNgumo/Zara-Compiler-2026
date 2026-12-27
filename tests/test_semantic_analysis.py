@@ -2,6 +2,7 @@ import unittest
 
 from src.lexer import Lexer
 from src.parser_recursive_descent import RecursiveDescentParser
+from src.parser_shift_reduce import ShiftReduceParser
 from src.semantic_analysis import SemanticAnalyzer
 
 
@@ -59,7 +60,24 @@ class SemanticAnalysisTests(unittest.TestCase):
     def test_array_index_types_and_container_assignment(self):
         self.assertEqual(analyze("Array<Integer> a; Integer i = 0; a[i] = 3; i = a[0];"), ())
         errors = analyze("Array<Integer> a; Float i = 0.0; a[i] = \"x\"; Stack<Integer> s; s[0];")
-        self.assertEqual([e.code for e in errors], ["SEM_INDEX_TYPE", "SEM_TYPE_MISMATCH", "SEM_NOT_ARRAY"])
+        self.assertEqual([e.code for e in errors], ["SEM_INDEX_TYPE", "SEM_NOT_ARRAY"])
+
+    def test_invalid_index_suppresses_dependent_type_mismatch(self):
+        errors = analyze("Array<Integer> a; String value = a[0.5];")
+        self.assertEqual([(e.code, e.line, e.column) for e in errors],
+                         [("SEM_INDEX_TYPE", 1, 36)])
+
+    def test_mismatch_and_operator_diagnostics_point_at_offending_source(self):
+        mismatch = analyze('Integer value = "wrong";')[0]
+        self.assertEqual((mismatch.code, mismatch.line, mismatch.column),
+                         ("SEM_TYPE_MISMATCH", 1, 17))
+        operator = analyze('String s = "x"; Float a = s * 1;')[0]
+        self.assertEqual((operator.code, operator.line, operator.column),
+                         ("SEM_OPERATOR_TYPE", 1, 29))
+
+    def test_duplicate_parameter_reports_duplicate_parameter_location(self):
+        error, = analyze("function Integer f(Integer x, String x) { return 0; }")
+        self.assertEqual((error.code, error.line, error.column), ("SEM_DUPLICATE", 1, 38))
 
     def test_stack_push_pop_peek_and_arguments(self):
         valid = 'Stack<Integer> s; s.push(1); Integer a = s.pop(); Integer b = s.peek();'
@@ -72,6 +90,32 @@ class SemanticAnalysisTests(unittest.TestCase):
         self.assertEqual(analyze(valid), ())
         errors = analyze("class A { } A a = new A(); a.missing();")
         self.assertEqual(errors[0].code, "SEM_UNKNOWN_METHOD")
+
+    def test_method_recursion_and_forward_calls_use_implicit_receiver(self):
+        source = (
+            "class Counter { "
+            "method Integer first(Integer n) { return second(n); } "
+            "method Integer second(Integer n) { "
+            "if (n == 0) { return 0; } else { return second(n - 1); } } "
+            "}"
+        )
+        tokens, lexical_errors = Lexer().tokenize(source)
+        self.assertEqual(lexical_errors, [])
+        for parser in (RecursiveDescentParser(), ShiftReduceParser()):
+            self.assertEqual(SemanticAnalyzer().analyze(parser.parse(tokens)), ())
+
+    def test_symbol_table_is_authoritative_for_nearest_scope_lookup(self):
+        tokens, errors = Lexer().tokenize("Integer value = 1; { Float value = 2.0; value = 3.0; }")
+        self.assertEqual(errors, [])
+        analyzer = SemanticAnalyzer()
+        self.assertEqual(analyzer.analyze(RecursiveDescentParser().parse(tokens)), ())
+        self.assertEqual(analyzer.symbol_table.resolve("value", "Global").data_type.value,
+                         "Integer")
+        child_scopes = [symbol.scope for symbol in analyzer.symbol_table
+                        if symbol.name == "value" and symbol.scope != "Global"]
+        self.assertEqual(len(child_scopes), 1)
+        self.assertEqual(analyzer.symbol_table.resolve("value", child_scopes[0]).data_type.value,
+                         "Float")
 
 
 if __name__ == "__main__":

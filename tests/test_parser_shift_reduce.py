@@ -84,6 +84,16 @@ class ShiftReduceParserTests(unittest.TestCase):
         self.assertEqual(assignment.target.index.value, 2)
         self.assertEqual(assignment.span.start_line, 2)
 
+    def test_program_and_operator_spans_match_top_down_parser(self) -> None:
+        tokens, errors = self.lexer.tokenize("Integer value = 1 * 2;")
+        self.assertEqual(errors, [])
+        bottom_up = self.parser.parse(tokens)
+        top_down = RecursiveDescentParser().parse(tokens)
+        self.assertEqual(bottom_up.span, top_down.span)
+        self.assertEqual(bottom_up.items[0].initializer.operator_span,
+                         top_down.items[0].initializer.operator_span)
+        self.assertEqual(bottom_up.items[0].initializer.operator_span.start_column, 19)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -204,8 +204,11 @@ class RecursiveDescentParser:
             while True:
                 start = self._index
                 type_ref = self._parse_type()
-                name = self._expect_identifier().lexeme
-                parameters.append(self._mark(Parameter(name, type_ref), start))
+                name_token = self._expect_identifier()
+                parameters.append(replace(
+                    self._mark(Parameter(name_token.lexeme, type_ref), start),
+                    name_span=_token_span(name_token),
+                ))
                 if not self._match(","):
                     break
         self._expect(")")
@@ -305,31 +308,42 @@ class RecursiveDescentParser:
 
     def _parse_equality(self) -> Expression:
         expression = self._parse_comparison()
-        while self._match("=="):
+        while self._at("=="):
+            operator = self._advance()
             right = self._parse_comparison()
-            expression = replace(BinaryExpression("==", expression, right), span=_joined_span(expression, right))
+            expression = replace(BinaryExpression("==", expression, right,
+                                                  operator_span=_token_span(operator)),
+                                 span=_joined_span(expression, right))
         return expression
 
     def _parse_comparison(self) -> Expression:
         expression = self._parse_additive()
-        while self._match(">"):
+        while self._at(">"):
+            operator = self._advance()
             right = self._parse_additive()
-            expression = replace(BinaryExpression(">", expression, right), span=_joined_span(expression, right))
+            expression = replace(BinaryExpression(">", expression, right,
+                                                  operator_span=_token_span(operator)),
+                                 span=_joined_span(expression, right))
         return expression
 
     def _parse_additive(self) -> Expression:
         expression = self._parse_multiplicative()
-        while self._match("-"):
+        while self._at("-"):
+            operator = self._advance()
             right = self._parse_multiplicative()
-            expression = replace(BinaryExpression("-", expression, right), span=_joined_span(expression, right))
+            expression = replace(BinaryExpression("-", expression, right,
+                                                  operator_span=_token_span(operator)),
+                                 span=_joined_span(expression, right))
         return expression
 
     def _parse_multiplicative(self) -> Expression:
         expression = self._parse_unary()
         while self._at("*") or self._at("/"):
-            operator = self._advance().lexeme
+            operator = self._advance()
             right = self._parse_unary()
-            expression = replace(BinaryExpression(operator, expression, right), span=_joined_span(expression, right))
+            expression = replace(BinaryExpression(operator.lexeme, expression, right,
+                                                  operator_span=_token_span(operator)),
+                                 span=_joined_span(expression, right))
         return expression
 
     def _parse_unary(self) -> Expression:
@@ -405,6 +419,10 @@ def _joined_span(left, right) -> SourceSpan | None:
             return SourceSpan(left_span.start_line, left_span.start_column, right.line, right.column + len(right.lexeme))
         return left_span or right_span
     return SourceSpan(left_span.start_line, left_span.start_column, right_span.end_line, right_span.end_column)
+
+
+def _token_span(token: Token) -> SourceSpan:
+    return SourceSpan(token.line, token.column, token.line, token.column + len(token.lexeme))
 
 
 def _joined_span_from_token(token: Token, right) -> SourceSpan | None:
