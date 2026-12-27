@@ -1,0 +1,18 @@
+function Integer twice(Integer value) {
+    return value * 2;
+}
+
+Array<Integer> numbers;
+Integer index = 2;
+for (index = 2; index > 0; index = index - 1) {
+    numbers[index] = twice(index);
+}
+
+Stack<Integer> pending;
+pending.push(numbers[0]);
+Integer first = pending.peek();
+if (first == 0) {
+    first = pending.pop();
+} else {
+    first = first - 1;
+}
