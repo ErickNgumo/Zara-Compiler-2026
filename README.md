@@ -198,7 +198,11 @@ The type, return, condition, array, and stack rules are in
 `Translator().translate(program, diagnostics)` requires a clean semantic
 result and returns structured `Instruction` objects. Use
 `format_instructions(...)` to print them. Arrays use `a[index]`; stacks use
-`s.push(value)`, `s.pop()`, and `s.peek()`. Run the end-to-end demonstration:
+`s.push(value)`, `s.pop()`, and `s.peek()`.
+Generated TAC uses unique internal `$vN` storage locations and `$tN` temporaries
+so shadowed variables and source names cannot overlap.
+
+Run the end-to-end demonstration:
 
 ```bash
 python -m src.compiler examples/compiler_demo.zara
