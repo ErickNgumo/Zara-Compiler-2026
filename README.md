@@ -1,10 +1,11 @@
 # Zara Compiler 2026
 
 Zara Compiler is a Python 3.10+ class project developed in weekly compiler
-phases. The repository currently contains a scope-aware symbol table, a lexer,
-a recursive descent parser, and a canonical LR(1) shift-reduce parser. It has
-no third-party runtime dependencies. Parsing produces a shared syntax tree;
-semantic analysis, execution, and code generation are not implemented.
+phases. The repository contains a scope-aware symbol table, lexer, recursive
+descent and canonical LR(1) parsers, semantic analysis, and syntax-directed
+translation to structured three-address instructions. It has no third-party
+runtime dependencies. Target machine code, optimization, and execution are not
+implemented.
 
 ## Project structure
 
@@ -15,15 +16,24 @@ src/
   parser_common.py               Shared AST, grammar, errors, and CLI support
   parser_recursive_descent.py    Week 3 top-down parser
   parser_shift_reduce.py         Week 4 canonical LR(1) parser
+  semantic_analysis.py           Week 5 type, scope, and call checks
+  sdt.py                         Week 6 structured TAC translation
+  compiler.py                    End-to-end Week 5/6 demonstration
+docs/
+  semantic-analysis.md           Week 5 rules and diagnostic codes
+  sdt.md                         Week 6 rules and worked example
 tests/
   test_lexer.py
   test_symbol_table.py
   test_parser_recursive_descent.py
   test_parser_shift_reduce.py
+  test_semantic_analysis.py
+  test_sdt.py
 examples/
   declarations.zara
   lexer_week2.zara
   parser_syntax.zara
+  compiler_demo.zara
 main.py                           Symbol-table demonstration
 ```
 
@@ -108,7 +118,8 @@ comparison        = subtraction { ">" subtraction } ;
 subtraction       = product { "-" product } ;
 product            = unary { ( "*" | "/" ) unary } ;
 unary             = "-" unary | postfix ;
-postfix           = primary { "(" [ arguments ] ")" | "." IDENTIFIER } ;
+postfix           = primary { "(" [ arguments ] ")" | "." IDENTIFIER
+                  | "[" expression "]" } ;
 primary           = IDENTIFIER | INTEGER_LITERAL | FLOAT_LITERAL
                   | STRING_LITERAL | "(" expression ")"
                   | "new" IDENTIFIER "(" [ arguments ] ")" ;
@@ -167,12 +178,39 @@ AST nodes and principal attributes:
 | `BinaryExpression`, `UnaryExpression` | `operator`, operands |
 | `Attribute`, `Call`, `NewObject` | owner/callee/class name and children/arguments |
 
-`Parameter` nodes contain `name` and `type_ref`. Collection types are nested
-`TypeRef` values, for example `Array<Integer>` becomes
+`Parameter` nodes contain `name` and `type_ref`. All parsed AST nodes carry an
+optional `span` with start and exclusive end line/column coordinates.
+Collection types are nested `TypeRef` values, for example `Array<Integer>` becomes
 `TypeRef("Array", (TypeRef("Integer"),))`. String literal values in the AST
-have their quotes removed and escapes decoded. Downstream semantic analysis or
-code generation can recursively visit these nodes in source order; names are
-not resolved and types are not checked by the parsers.
+have their quotes removed and escapes decoded. Downstream passes recursively
+visit these nodes in source order; parsers do not resolve names or check types.
+
+## Week 5 semantic analysis (Alfred)
+
+`SemanticAnalyzer().analyze(program)` returns diagnostics with stable code,
+line, column, and message fields. Locals may shadow enclosing names, with
+nearest-scope lookup. Function signatures are collected before body checks.
+The type, return, condition, array, and stack rules are in
+[docs/semantic-analysis.md](docs/semantic-analysis.md).
+
+## Week 6 syntax-directed translation (Alfred)
+
+`Translator().translate(program, diagnostics)` requires a clean semantic
+result and returns structured `Instruction` objects. Use
+`format_instructions(...)` to print them. Arrays use `a[index]`; stacks use
+`s.push(value)`, `s.pop()`, and `s.peek()`.
+Generated TAC uses unique internal `$vN` storage locations and `$tN` temporaries
+so shadowed variables and source names cannot overlap.
+
+Run the end-to-end demonstration:
+
+```bash
+python -m src.compiler examples/compiler_demo.zara
+```
+
+The instruction interface and translation rules are documented in
+[docs/sdt.md](docs/sdt.md). Jose's Week 7 TAC work can consume
+`Instruction(opcode, result, operands)` directly.
 
 ## Run and test the parsers
 
@@ -198,4 +236,5 @@ python -m unittest discover -s tests -v
 
 The parser tests cover precedence and associativity, valid and invalid input,
 nested conditionals and loops, functions, methods, classes, inheritance,
-object construction, calls, and matching AST results from both parsers.
+object construction, calls, indexed arrays, source spans, and matching AST
+results from both parsers. Semantic and SDT tests cover the Week 5/6 rules.

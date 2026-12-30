@@ -15,6 +15,7 @@ class DataType(str, Enum):
     STRING = "String"
     ARRAY = "Array"
     STACK = "Stack"
+    CLASS = "Class"
 
 
 class SymbolKind(str, Enum):
@@ -23,6 +24,7 @@ class SymbolKind(str, Enum):
     VARIABLE = "Variable"
     FUNCTION = "Function"
     METHOD = "Method"
+    CLASS = "Class"
 
 
 class SymbolTableError(Exception):
@@ -99,6 +101,18 @@ class SymbolTable:
 
     def __init__(self) -> None:
         self._symbols: dict[tuple[str, str], Symbol] = {}
+        self._scope_parents: dict[str, str | None] = {"Global": None}
+
+    def define_scope(self, scope: str, parent: str | None) -> None:
+        """Register a lexical scope and its parent for nearest-name lookup."""
+        if not isinstance(scope, str) or not scope.strip():
+            raise InvalidSymbolError("Scope name must be a non-empty string")
+        if parent is not None and parent not in self._scope_parents:
+            raise SymbolNotFoundError(f"Parent scope {parent!r} is not defined")
+        existing = self._scope_parents.get(scope, parent)
+        if scope in self._scope_parents and existing != parent:
+            raise InvalidSymbolError(f"Scope {scope!r} already has a different parent")
+        self._scope_parents[scope] = parent
 
     @staticmethod
     def _key(name: str, scope: str) -> tuple[str, str]:
@@ -145,6 +159,21 @@ class SymbolTable:
         """Return whether *name* is registered in exactly *scope*."""
 
         return self._key(name, scope) in self._symbols
+
+    def resolve(self, name: str, scope: str) -> Symbol | None:
+        """Find a name in *scope* or the nearest registered parent scope."""
+        self._key(name, scope)
+        current: str | None = scope
+        visited: set[str] = set()
+        while current is not None and current not in visited:
+            visited.add(current)
+            symbol = self._symbols.get((current, name))
+            if symbol is not None:
+                return symbol
+            if current not in self._scope_parents:
+                return None
+            current = self._scope_parents[current]
+        return None
 
     def get(self, name: str, scope: str) -> Symbol:
         """Retrieve a declaration or raise :class:`SymbolNotFoundError`."""

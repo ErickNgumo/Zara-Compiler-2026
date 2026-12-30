@@ -77,6 +77,15 @@ class LexerTests(unittest.TestCase):
             + [TokenType.OPERATOR],
         )
 
+    def test_array_brackets_are_punctuation(self) -> None:
+        tokens, errors = self.lexer.tokenize("numbers[0]")
+        self.assertEqual(errors, [])
+        self.assertEqual([token.lexeme for token in tokens], ["numbers", "[", "0", "]"])
+        self.assertEqual([token.token_type for token in tokens], [
+            TokenType.IDENTIFIER, TokenType.PUNCTUATION,
+            TokenType.INTEGER_LITERAL, TokenType.PUNCTUATION,
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

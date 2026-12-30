@@ -81,6 +81,21 @@ class RecursiveDescentParserTests(unittest.TestCase):
         self.assertEqual(collection.type_ref.arguments[0].name, "Array")
         self.assertEqual(string_value.initializer.value, 'a"b')
 
+    def test_array_indexing_assignment_and_source_spans(self) -> None:
+        program = self.parse_source("Array<Integer> values;\nvalues[2] = values[0];")
+        assignment = program.items[1]
+        self.assertEqual(assignment.target.index.value, 2)
+        self.assertEqual(assignment.value.index.value, 0)
+        self.assertEqual((assignment.span.start_line, assignment.span.start_column), (2, 1))
+        self.assertEqual((assignment.target.span.start_line, assignment.target.span.start_column), (2, 1))
+
+    def test_program_and_operator_source_spans(self) -> None:
+        program = self.parse_source("Integer value = 1 * 2;")
+        expression = program.items[0].initializer
+        self.assertEqual((program.span.start_line, program.span.start_column), (1, 1))
+        self.assertEqual((expression.operator_span.start_line,
+                          expression.operator_span.start_column), (1, 19))
+
     def test_reports_missing_terminator_at_end_of_input(self) -> None:
         tokens, errors = self.lexer.tokenize("Integer amount = 3")
         self.assertEqual(errors, [])

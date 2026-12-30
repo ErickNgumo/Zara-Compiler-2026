@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from collections.abc import Callable, Sequence
 from typing import Protocol
@@ -12,15 +12,28 @@ from src.lexer import Lexer, Token, TokenType
 
 
 @dataclass(frozen=True)
-class TypeRef:
+class SourceSpan:
+    """Inclusive start and exclusive end source coordinates."""
+
+    start_line: int
+    start_column: int
+    end_line: int
+    end_column: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class ASTNode:
+    """Base type for nodes shared by both parsers, with optional source span."""
+
+    span: SourceSpan | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class TypeRef(ASTNode):
     """A primitive, collection, or user-defined type."""
 
     name: str
     arguments: tuple[TypeRef, ...] = ()
-
-
-class ASTNode:
-    """Base type for nodes shared by both parsers."""
 
 
 class Statement(ASTNode):
@@ -42,6 +55,7 @@ class Program(ASTNode):
 class Parameter(ASTNode):
     name: str
     type_ref: TypeRef
+    name_span: SourceSpan | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -132,6 +146,7 @@ class BinaryExpression(Expression):
     operator: str
     left: Expression
     right: Expression
+    operator_span: SourceSpan | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -156,6 +171,12 @@ class Call(Expression):
 class NewObject(Expression):
     class_name: str
     arguments: tuple[Expression, ...]
+
+
+@dataclass(frozen=True)
+class Index(Expression):
+    owner: Expression
+    index: Expression
 
 
 class ParseError(Exception):
@@ -250,6 +271,8 @@ def is_assignment_target(expression: Expression) -> bool:
 
     return isinstance(expression, Identifier) or (
         isinstance(expression, Attribute) and is_assignment_target(expression.owner)
+    ) or (
+        isinstance(expression, Index) and is_assignment_target(expression.owner)
     )
 
 
@@ -337,6 +360,7 @@ LR_PRODUCTIONS: tuple[Production, ...] = (
     _p("Unary", "Postfix", "pass"),
     _p("Postfix", "Postfix ( ArgumentsOpt )", "call"),
     _p("Postfix", "Postfix . IDENTIFIER", "attribute"),
+    _p("Postfix", "Postfix [ Expr ]", "index"),
     _p("Postfix", "Primary", "pass"),
     _p("Primary", "IDENTIFIER", "identifier"),
     _p("Primary", "INTEGER_LITERAL", "literal_integer"),
